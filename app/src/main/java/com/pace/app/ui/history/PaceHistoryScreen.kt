@@ -278,7 +278,7 @@ fun PaceHistoryScreen(repository: ActivityRepository, preferences: PacePreferenc
                 val splitPace = (split.averagePaceSecondsPerKm ?: 0.0) * if (imperial) com.pace.app.domain.metrics.ActivityMetrics.METERS_PER_MILE / 1000 else 1.0
                 Text("${split.splitNumber} · ${"%.2f".format(splitDistance)} $splitUnit · ${split.elapsedSeconds / 60}:${(split.elapsedSeconds % 60).toString().padStart(2, '0')} · ${"%.0f".format(splitPace)} sec/$splitUnit")
             }
-            var shareOpen by rememberSaveable(selected.id) { mutableStateOf(false) }
+            var shareOpen by androidx.compose.runtime.saveable.rememberSaveable(selected.id) { mutableStateOf(false) }
             com.pace.app.ui.components.PacePrimaryButton(
                 label = "Share Story / Reel Sticker",
                 icon = PaceAppIcons.Export,
