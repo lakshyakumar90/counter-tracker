@@ -211,7 +211,7 @@ fun PaceHistoryScreen(repository: ActivityRepository, preferences: PacePreferenc
             } else if (detail?.trackPoints.isNullOrEmpty()) {
                 if (detailResult != null) Text(stringResource(R.string.pace_history_no_route))
             } else {
-                PaceMapPanel(false, false, routePoints = detail!!.trackPoints, fitRoute = true, modifier = Modifier.fillMaxWidth().height(240.dp))
+                PaceMapPanel(com.pace.app.ui.theme.LocalPaceDarkTheme.current, false, routePoints = detail!!.trackPoints, fitRoute = true, modifier = Modifier.fillMaxWidth().height(240.dp))
             }
             Text(selected.title?.ifBlank { null } ?: selected.sport, style = MaterialTheme.typography.titleLarge)
             Text(DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.SHORT).format(Date(selected.startedAtEpochMillis)))
@@ -277,6 +277,36 @@ fun PaceHistoryScreen(repository: ActivityRepository, preferences: PacePreferenc
                 val splitUnit = if (imperial) "mi" else "km"
                 val splitPace = (split.averagePaceSecondsPerKm ?: 0.0) * if (imperial) com.pace.app.domain.metrics.ActivityMetrics.METERS_PER_MILE / 1000 else 1.0
                 Text("${split.splitNumber} · ${"%.2f".format(splitDistance)} $splitUnit · ${split.elapsedSeconds / 60}:${(split.elapsedSeconds % 60).toString().padStart(2, '0')} · ${"%.0f".format(splitPace)} sec/$splitUnit")
+            }
+            var shareOpen by androidx.compose.runtime.saveable.rememberSaveable(selected.id) { mutableStateOf(false) }
+            com.pace.app.ui.components.PacePrimaryButton(
+                label = "Share Story / Reel Sticker",
+                icon = PaceAppIcons.Export,
+                onClick = { shareOpen = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (shareOpen) {
+                androidx.compose.ui.window.Dialog(
+                    onDismissRequest = { shareOpen = false },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                            com.pace.app.ui.record.PaceActivityShare(
+                                points = detail?.trackPoints.orEmpty(),
+                                distance = formatDistance(detailDistance, imperial),
+                                duration = formatActivityTime(selected.elapsedSeconds),
+                                isOnline = false,
+                                onBack = { shareOpen = false },
+                                paceOrSpeed = if (selected.sport.equals("CYCLING", ignoreCase = true)) averageSpeed else paceLabel,
+                                elevationGain = if (ascent != "—") "+$ascent" else null,
+                                sportLabel = selected.sport.lowercase().replaceFirstChar(Char::uppercase),
+                                activityTitle = selected.title,
+                                dateLabel = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(selected.startedAtEpochMillis)),
+                            )
+                        }
+                    }
+                }
             }
             Row { PaceTextAction(stringResource(R.string.pace_history_export_action), enabled = detail != null && detailResult?.isFailure != true, onClick = {
                 val title = (selected.title ?: selected.sport).replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")

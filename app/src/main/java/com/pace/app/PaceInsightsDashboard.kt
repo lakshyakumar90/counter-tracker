@@ -103,8 +103,7 @@ fun PaceInsightsDashboard(container: PaceAppContainer, preferences: PacePreferen
                 Icon(PaceAppIcons.Export, contentDescription = stringResource(R.string.insights_export))
             }
         }
-        if (preferences.aiEnabled) PaceAiInsightsCard(container, preferences, onPreferencesChanged, aiSummary)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { InsightsPeriod.entries.forEach { item -> FilterChip(period == item, { periodName = item.name; selected = -1; onPreferencesChanged(preferences.copy(insightsPeriod = item.name)) }, label = { Text(item.name.lowercase().replaceFirstChar(Char::uppercase)) }) } }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { InsightsPeriod.entries.forEach { item -> FilterChip(period == item, { periodName = item.name; selected = -1; onPreferencesChanged(preferences.copy(insightsPeriod = item.name)) }, label = { Text(item.name.lowercase().replaceFirstChar(Char::uppercase)) }) } }
         val sports = listOf(
             Triple("ALL", R.string.pace_history_all_sports, null),
             Triple("RUNNING", R.string.sport_running, com.pace.app.ui.components.PaceSport.Running),
@@ -205,6 +204,7 @@ fun PaceInsightsDashboard(container: PaceAppContainer, preferences: PacePreferen
                 val elevationSeries = summary.buckets.map { it.elevationGainMeters }
                 if (elevationSeries.any { it != null }) InsightsTrendGraph(stringResource(R.string.insights_elevation_trend), "m · gaps mean unavailable", elevationSeries, summary.buckets.map { it.label }, selected, { selected = it })
             } }
+            if (preferences.aiEnabled) PaceAiInsightsCard(container, preferences, onPreferencesChanged, aiSummary)
             Card { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.insights_frequency), style = MaterialTheme.typography.titleMedium)
                 val dayCounts = remember(activities, sport) {

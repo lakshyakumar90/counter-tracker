@@ -150,7 +150,7 @@ fun PaceMapPanel(
         }
     }
 
-    LaunchedEffect(mapView, darkTheme, isOnline, loadAttempt) {
+    LaunchedEffect(mapView, loadAttempt) {
         val activeAttempt = loadAttempt
         val activeGeneration = requestGeneration + 1
         requestGeneration = activeGeneration
@@ -160,8 +160,8 @@ fun PaceMapPanel(
         mapView.getMapAsync { map ->
             if (mapRef == null && initialCamera != null) map.cameraPosition = initialCamera
             mapRef = map
-            val styleUrl = if (isOnline && darkTheme) OPENFREEMAP_DARK_STYLE else OPENFREEMAP_LIBERTY_STYLE
-            map.setStyle(styleUrl) { style ->
+            // Always use the same Liberty style as offline downloaded packs so tiles work seamlessly offline & online
+            map.setStyle(OPENFREEMAP_LIBERTY_STYLE) { style ->
                 if (requestGeneration == activeGeneration && loadAttempt == activeAttempt) {
                     loadedStyle = style
                     styleLoaded = true
@@ -212,11 +212,11 @@ fun PaceMapPanel(
             ?: GeoJsonSource("pace-area-selection").also {
                 style.addSource(it)
                 style.addLayer(FillLayer("pace-area-coverage", it.id).withProperties(
-                    PropertyFactory.fillColor("#7C3AED"),
-                    PropertyFactory.fillOpacity(.22f),
+                    PropertyFactory.fillColor("#E5743E"),
+                    PropertyFactory.fillOpacity(.20f),
                 ))
                 style.addLayer(CircleLayer("pace-area-center", it.id).withProperties(
-                    PropertyFactory.circleColor("#7C3AED"),
+                    PropertyFactory.circleColor("#E5743E"),
                     PropertyFactory.circleRadius(7f),
                     PropertyFactory.circleStrokeColor("#FFFFFF"),
                     PropertyFactory.circleStrokeWidth(2f),
@@ -241,7 +241,7 @@ fun PaceMapPanel(
         val routeSource = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID) ?: GeoJsonSource(ROUTE_SOURCE_ID).also { source ->
             style.addSource(source)
             style.addLayer(LineLayer(ROUTE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
-                PropertyFactory.lineColor(if (darkTheme) "#58D8CF" else "#087F78"),
+                PropertyFactory.lineColor(if (darkTheme) "#F4A273" else "#E5743E"),
                 PropertyFactory.lineWidth(5f),
                 PropertyFactory.lineOpacity(.92f),
                 PropertyFactory.lineCap("round"),
@@ -265,12 +265,12 @@ fun PaceMapPanel(
         val positionSource = style.getSourceAs<GeoJsonSource>(POSITION_SOURCE_ID) ?: GeoJsonSource(POSITION_SOURCE_ID).also { source ->
             style.addSource(source)
             style.addLayer(FillLayer(ACCURACY_LAYER_ID, POSITION_SOURCE_ID).withProperties(
-                PropertyFactory.fillColor(if (darkTheme) "#58D8CF" else "#087F78"),
+                PropertyFactory.fillColor(if (darkTheme) "#F4A273" else "#E5743E"),
                 PropertyFactory.fillOpacity(.16f),
             ))
             style.addLayer(CircleLayer(POSITION_LAYER_ID, POSITION_SOURCE_ID).withProperties(
                 PropertyFactory.circleRadius(7f),
-                PropertyFactory.circleColor(if (darkTheme) "#58D8CF" else "#087F78"),
+                PropertyFactory.circleColor(if (darkTheme) "#F4A273" else "#E5743E"),
                 PropertyFactory.circleStrokeColor(if (darkTheme) "#10211F" else "#FFFFFF"),
                 PropertyFactory.circleStrokeWidth(2f),
             ))
@@ -382,7 +382,7 @@ private fun OfflineMapPlaceholder(
                 (size.width - 2 * padding) / longitudeSpan.toFloat(),
                 (size.height - 2 * padding) / latitudeSpan.toFloat(),
             )
-            val routeColor = if (darkTheme) Color(0xFF58D8CF) else Color(0xFF087F78)
+            val routeColor = if (darkTheme) Color(0xFFF4A273) else Color(0xFFE5743E)
             val projected = routePoints.groupBy { it.segmentIndex }.toSortedMap().values
             projected.forEach { segment ->
                 if (segment.size < 2) return@forEach

@@ -50,7 +50,7 @@ data class PacePreferences(
     val onboardingComplete: Boolean = false,
     val preferredSports: Set<PaceSport> = PaceSport.entries.toSet(),
     val units: PaceUnits = PaceUnits.Metric,
-    val theme: PaceThemeChoice = PaceThemeChoice.Light,
+    val theme: PaceThemeChoice = PaceThemeChoice.System,
     val profileName: String = "",
     val lastSelectedTab: String = "home",
     val lastUsedSport: PaceSport = PaceSport.Running,

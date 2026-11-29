@@ -1,24 +1,34 @@
 package com.pace.app.ui.maps
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.StatFs
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,14 +38,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.pace.app.PaceAppContainer
 import com.pace.app.R
 import com.pace.app.data.local.entity.MapPackMetadataEntity
 import com.pace.app.domain.maps.OfflineMapRegionPolicy
+import com.pace.app.ui.theme.LocalPaceDarkTheme
 import java.util.UUID
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -51,14 +69,25 @@ private const val MAP_STYLE_VERSION = "openfreemap-liberty-v1"
 
 private data class PackProgress(val completedTiles: Long, val totalResources: Long, val actualBytes: Long)
 
+private data class RadiusPreset(val label: String, val radiusKm: Int)
+
+private val RADIUS_PRESETS = listOf(
+    RadiusPreset("10 mi (16 km)", OfflineMapRegionPolicy.milesToKm(10)),
+    RadiusPreset("15 mi (24 km)", OfflineMapRegionPolicy.milesToKm(15)),
+    RadiusPreset("20 mi (32 km)", OfflineMapRegionPolicy.milesToKm(20)),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PaceOfflineMapPackControls(
     container: PaceAppContainer,
     isOnline: Boolean,
     modifier: Modifier = Modifier,
     previewCamera: org.maplibre.android.camera.CameraPosition? = null,
+    currentLocation: LatLng? = null,
 ) {
     val context = LocalContext.current
+    val darkTheme = LocalPaceDarkTheme.current
     val scope = rememberCoroutineScope()
     val manager = remember(context) { OfflineManager.getInstance(context.applicationContext) }
     val packs by container.mapPackRepository.observeMapPacks().collectAsState(initial = emptyList())
@@ -66,12 +95,52 @@ fun PaceOfflineMapPackControls(
     val progress = remember { mutableStateMapOf<String, PackProgress>() }
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MapPackMetadataEntity?>(null) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("My Surroundings") }
     var latitude by rememberSaveable { mutableStateOf<Double?>(null) }
     var longitude by rememberSaveable { mutableStateOf<Double?>(null) }
-    var radiusKm by rememberSaveable { mutableStateOf(10) }
+    var radiusKm by rememberSaveable { mutableStateOf(OfflineMapRegionPolicy.milesToKm(10)) }
     var uiError by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var locating by remember { mutableStateOf(false) }
+    val locationToken = remember { CancellationTokenSource() }
+    DisposableEffect(locationToken) { onDispose { locationToken.cancel() } }
+
+    fun fetchCurrentGps(onFound: (Double, Double) -> Unit) {
+        locating = true
+        uiError = null
+        try {
+            LocationServices.getFusedLocationProviderClient(context)
+                .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, locationToken.token)
+                .addOnCompleteListener { task ->
+                    locating = false
+                    val fix = if (task.isSuccessful) task.result else null
+                    if (fix != null) {
+                        onFound(fix.latitude, fix.longitude)
+                    } else if (currentLocation != null) {
+                        onFound(currentLocation.latitude, currentLocation.longitude)
+                    } else {
+                        uiError = "Unable to detect GPS location. Tap the map to choose an area."
+                    }
+                }
+        } catch (_: SecurityException) {
+            locating = false
+            uiError = "Location permission required to auto-detect surroundings."
+        }
+    }
+
+    val gpsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.any { it }) {
+            fetchCurrentGps { lat, lng ->
+                latitude = lat
+                longitude = lng
+                if (name.isBlank()) name = "My Surroundings"
+                showCreate = true
+            }
+        } else {
+            showCreate = true
+        }
+    }
+
     val area = remember(latitude, longitude, radiusKm) {
         OfflineMapRegionPolicy.around(latitude ?: Double.NaN, longitude ?: Double.NaN, radiusKm)
     }
@@ -175,28 +244,107 @@ fun PaceOfflineMapPackControls(
         })
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(mapPacksTitle, style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.pace_map_packs_explainer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(mapPacksTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Download 10–20 miles around you once so maps & GPS work 100% offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            TextButton(onClick = { showCreate = true; uiError = null }) { Text(stringResource(R.string.pace_map_pack_add)) }
+            TextButton(onClick = {
+                uiError = null
+                if (currentLocation != null) {
+                    latitude = currentLocation.latitude
+                    longitude = currentLocation.longitude
+                }
+                showCreate = true
+            }) { Text(stringResource(R.string.pace_map_pack_add)) }
         }
         if (packs.isEmpty()) {
-            Text(stringResource(R.string.pace_map_packs_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Ready for offline runs & rides", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (isOnline) "Download your surrounding 10–20 mile map pack now while you have internet."
+                        else "Connect to internet once to download your local 10–20 mile offline map.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        enabled = isOnline && !locating,
+                        onClick = {
+                            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (currentLocation != null) {
+                                latitude = currentLocation.latitude
+                                longitude = currentLocation.longitude
+                                if (name.isBlank()) name = "My Surroundings"
+                                showCreate = true
+                            } else if (hasPerm) {
+                                fetchCurrentGps { lat, lng ->
+                                    latitude = lat
+                                    longitude = lng
+                                    if (name.isBlank()) name = "My Surroundings"
+                                    showCreate = true
+                                }
+                            } else {
+                                gpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (locating) "Detecting your location..." else "Download 10–20 mi around me")
+                    }
+                }
+            }
         }
         packs.forEach { pack ->
             val status = pack.status
             val details = progress[pack.id]
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pack.name, style = MaterialTheme.typography.titleSmall)
+            val ratio = details?.takeIf { it.totalResources > 0 }?.let {
+                (it.completedTiles.toFloat() / it.totalResources.toFloat()).coerceIn(0f, 1f)
+            }
+            ElevatedCard(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(pack.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (status == "AVAILABLE") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                stringResource(statusResource(status)),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    if (status == "DOWNLOADING" && ratio != null) {
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                        )
+                    }
                     Text(
-                        stringResource(R.string.pace_map_pack_status, stringResource(statusResource(status)),
+                        stringResource(
+                            R.string.pace_map_pack_status,
+                            stringResource(statusResource(status)),
                             android.text.format.Formatter.formatShortFileSize(context, pack.downloadedBytes),
-                            details?.completedTiles ?: 0L, details?.totalResources ?: 0L),
+                            details?.completedTiles ?: 0L,
+                            details?.totalResources ?: 0L,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (status == "ERROR") Text(stringResource(R.string.pace_map_pack_attention_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -232,14 +380,29 @@ fun PaceOfflineMapPackControls(
             onDismissRequest = { if (!busy) showCreate = false },
             title = { Text(stringResource(R.string.pace_map_pack_add_title)) },
             text = {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Text(stringResource(R.string.pace_map_pick_center), style = MaterialTheme.typography.bodyMedium) }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.pace_map_pick_center), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(
+                                enabled = !locating,
+                                onClick = {
+                                    fetchCurrentGps { lat, lng ->
+                                        latitude = lat
+                                        longitude = lng
+                                    }
+                                },
+                            ) { Text(if (locating) "Locating..." else "Use my GPS") }
+                        }
+                    }
                     item {
                         PaceMapPanel(
-                            darkTheme = false,
+                            darkTheme = darkTheme,
                             isOnline = isOnline,
-                            modifier = Modifier.fillMaxWidth().height(240.dp),
+                            modifier = Modifier.fillMaxWidth().height(230.dp),
                             initialCamera = previewCamera,
+                            locationJump = latitude?.let { lat -> longitude?.let { lng -> LatLng(lat, lng) } },
+                            locationJumpKey = if (latitude != null) 1 else 0,
                             onMapTap = { lat, lng ->
                                 latitude = lat
                                 longitude = lng
@@ -250,12 +413,12 @@ fun PaceOfflineMapPackControls(
                         )
                     }
                     item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(10, 20, 30).forEach { radius ->
-                                androidx.compose.material3.FilterChip(
-                                    selected = radiusKm == radius,
-                                    onClick = { radiusKm = radius; uiError = null },
-                                    label = { Text(stringResource(R.string.pace_map_radius_km, radius)) },
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RADIUS_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = radiusKm == preset.radiusKm,
+                                    onClick = { radiusKm = preset.radiusKm; uiError = null },
+                                    label = { Text(preset.label) },
                                 )
                             }
                         }
@@ -264,9 +427,13 @@ fun PaceOfflineMapPackControls(
                     item {
                         val currentEstimate = estimate
                         if (currentEstimate == null && latitude != null) Text(stringResource(R.string.pace_map_pack_invalid_bounds), color = MaterialTheme.colorScheme.error)
-                        else if (currentEstimate != null) Text(stringResource(R.string.pace_map_pack_estimate, currentEstimate.tileCount, android.text.format.Formatter.formatShortFileSize(context, currentEstimate.estimatedBytes)))
+                        else if (currentEstimate != null) Text(
+                            stringResource(R.string.pace_map_pack_estimate, currentEstimate.tileCount, android.text.format.Formatter.formatShortFileSize(context, currentEstimate.estimatedBytes)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    if (uiError != null) item { Text(uiError!!, color = MaterialTheme.colorScheme.error) }
+                    if (uiError != null) item { Text(uiError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             },
             confirmButton = {
@@ -302,7 +469,7 @@ fun PaceOfflineMapPackControls(
                                 offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
                                 busy = false
                                 showCreate = false
-                                name = ""; latitude = null; longitude = null; radiusKm = 10
+                                name = "My Surroundings"; latitude = null; longitude = null; radiusKm = OfflineMapRegionPolicy.milesToKm(10)
                             }
                         }
 

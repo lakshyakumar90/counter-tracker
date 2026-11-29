@@ -1,14 +1,22 @@
 package com.pace.app.ui.theme
 
+import android.app.Activity
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 @Immutable
 data class PaceExtendedColors(
@@ -35,8 +43,8 @@ private val LightExtendedColors = PaceExtendedColors(
     warning = Warning, onWarning = Ink, warningContainer = WarningContainer,
     error = Error, onError = SurfaceWhite, errorContainer = ErrorContainer,
     information = Information, informationContainer = InformationContainer,
-    route = RouteGreen, compare = CompareViolet, routeSecondary = RouteBlue,
-    routeTertiary = RouteOrange, routeQuaternary = RouteRed,
+    route = RouteOrange, compare = CompareViolet, routeSecondary = RouteBlue,
+    routeTertiary = RouteGreen, routeQuaternary = RouteRed,
 )
 
 private val DarkExtendedColors = PaceExtendedColors(
@@ -44,52 +52,99 @@ private val DarkExtendedColors = PaceExtendedColors(
     warning = DarkWarning, onWarning = DarkField, warningContainer = DarkWarningContainer,
     error = DarkError, onError = DarkField, errorContainer = DarkErrorContainer,
     information = DarkInformation, informationContainer = DarkInformationContainer,
-    route = DarkRouteGreen, compare = DarkCompareViolet, routeSecondary = DarkRouteBlue,
-    routeTertiary = DarkRouteOrange, routeQuaternary = DarkRouteRed,
+    route = DarkRouteOrange, compare = DarkCompareViolet, routeSecondary = DarkRouteBlue,
+    routeTertiary = DarkRouteGreen, routeQuaternary = DarkRouteRed,
 )
 
 private val LocalPaceColors = staticCompositionLocalOf { LightExtendedColors }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalPaceDarkTheme = staticCompositionLocalOf { false }
 
 val MaterialTheme.paceColors: PaceExtendedColors
     @Composable get() = LocalPaceColors.current
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF5C36A1), onPrimary = SurfaceWhite,
-    primaryContainer = Color(0xFFEADDFF), onPrimaryContainer = Color(0xFF2A1749),
-    secondary = Color(0xFF635475), onSecondary = SurfaceWhite,
-    secondaryContainer = Color(0xFFEEE3FA), onSecondaryContainer = Color(0xFF2A2038),
-    tertiary = SignalAmber, onTertiary = Ink,
-    background = Color(0xFFF7F2FC), onBackground = Color(0xFF241B32),
-    surface = Color(0xFFFFFAFF), onSurface = Color(0xFF241B32),
-    surfaceVariant = Color(0xFFECE3F4), onSurfaceVariant = Color(0xFF463652),
-    outline = Color(0xFF6C587D), outlineVariant = Color(0xFFC5B3D5),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF9F4FD),
-    surfaceContainer = Color(0xFFF3EAF9), surfaceContainerHigh = Color(0xFFECE2F5),
-    surfaceContainerHighest = Color(0xFFE6DAF0),
-    error = Error, onError = SurfaceWhite,
-    errorContainer = ErrorContainer, onErrorContainer = Color(0xFF410E0B),
+    primary = PaceOrange,
+    onPrimary = SurfaceWhite,
+    primaryContainer = PaceOrangeContainerLight,
+    onPrimaryContainer = PaceOrangeOnContainerLight,
+    secondary = Color(0xFF1E293B),
+    onSecondary = SurfaceWhite,
+    secondaryContainer = Color(0xFFE2E8F0),
+    onSecondaryContainer = Color(0xFF0F172A),
+    tertiary = River,
+    onTertiary = SurfaceWhite,
+    tertiaryContainer = Color(0xFFE0F2FE),
+    onTertiaryContainer = Color(0xFF0C4A6E),
+    background = FieldPaper,
+    onBackground = Ink,
+    surface = SurfaceWhite,
+    onSurface = Ink,
+    surfaceVariant = Color(0xFFECEFF4),
+    onSurfaceVariant = QuietText,
+    outline = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFFCBD5E1),
+    surfaceContainerLowest = SurfaceWhite,
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = Color(0xFFF1F5F9),
+    surfaceContainerHigh = Color(0xFFE8EDF3),
+    surfaceContainerHighest = Color(0xFFDCE3EC),
+    error = Error,
+    onError = SurfaceWhite,
+    errorContainer = ErrorContainer,
+    onErrorContainer = Color(0xFF7F1D1D),
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFD3BCFF), onPrimary = DarkField, primaryContainer = Color(0xFF493270), onPrimaryContainer = DarkInk,
-    secondary = DarkQuiet, onSecondary = DarkField, secondaryContainer = Color(0xFF34484B), onSecondaryContainer = DarkInk,
-    tertiary = DarkAmber, onTertiary = DarkField, background = DarkField, onBackground = DarkInk,
-    surface = DarkSurface, onSurface = DarkInk, surfaceVariant = Color(0xFF34484B), onSurfaceVariant = DarkQuiet,
-    outline = Color(0xFF829391), outlineVariant = Color(0xFF465A5D), error = DarkError, onError = DarkField,
-    errorContainer = DarkErrorContainer, onErrorContainer = Color(0xFFFFDAD5),
+    primary = PaceOrangeDark,
+    onPrimary = Color(0xFF280900),
+    primaryContainer = PaceOrangeContainerDark,
+    onPrimaryContainer = PaceOrangeOnContainerDark,
+    secondary = Color(0xFFCBD5E1),
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFF26303E),
+    onSecondaryContainer = DarkInk,
+    tertiary = DarkRiver,
+    onTertiary = Color(0xFF082F49),
+    tertiaryContainer = Color(0xFF0C4A6E),
+    onTertiaryContainer = Color(0xFFE0F2FE),
+    background = DarkField,
+    onBackground = DarkInk,
+    surface = DarkSurface,
+    onSurface = DarkInk,
+    surfaceVariant = DarkSurfaceHigh,
+    onSurfaceVariant = DarkQuiet,
+    outline = Color(0xFF64748B),
+    outlineVariant = Color(0xFF334155),
+    surfaceContainerLowest = Color(0xFF090B0E),
+    surfaceContainerLow = DarkSurfaceLow,
+    surfaceContainer = DarkSurface,
+    surfaceContainerHigh = DarkSurfaceHigh,
+    surfaceContainerHighest = DarkSurfaceHighest,
+    error = DarkError,
+    onError = Color(0xFF450A0A),
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = Color(0xFFFEE2E2),
 )
 
 private val LightHighContrastScheme = LightScheme.copy(
-    primary = Color(0xFF482781), onPrimary = Color.White, secondary = Color(0xFF263A3C),
-    onSurface = Color(0xFF101717), onSurfaceVariant = Color(0xFF263536), outline = Color(0xFF3D4A4B),
-    outlineVariant = Color(0xFF687576),
+    primary = Color(0xFFD13A00),
+    onPrimary = Color.White,
+    secondary = Color(0xFF0F172A),
+    onSurface = Color(0xFF090D12),
+    onSurfaceVariant = Color(0xFF334155),
+    outline = Color(0xFF475569),
+    outlineVariant = Color(0xFF94A3B8),
 )
 
 private val DarkHighContrastScheme = DarkScheme.copy(
-    primary = Color(0xFFEBDDFF), onPrimary = Color(0xFF002E2B), secondary = Color(0xFFE5FFFF),
-    onSurface = Color(0xFFFFFFFF), onSurfaceVariant = Color(0xFFE1F0EF), outline = Color(0xFFB8CDCC),
-    outlineVariant = Color(0xFF91A6A5),
+    primary = Color(0xFFFF8C5A),
+    onPrimary = Color(0xFF1F0600),
+    secondary = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFFFFFFF),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    outline = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFF64748B),
 )
 
 @Composable
@@ -97,19 +152,36 @@ fun PaceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     highContrast: Boolean = false,
     reducedMotion: Boolean = false,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme && highContrast -> DarkHighContrastScheme
+        darkTheme -> DarkScheme
+        highContrast -> LightHighContrastScheme
+        else -> LightScheme
+    }
     CompositionLocalProvider(
         LocalPaceColors provides if (darkTheme) DarkExtendedColors else LightExtendedColors,
         LocalReducedMotion provides reducedMotion,
+        LocalPaceDarkTheme provides darkTheme,
     ) {
         MaterialTheme(
-            colorScheme = when {
-                darkTheme && highContrast -> DarkHighContrastScheme
-                darkTheme -> DarkScheme
-                highContrast -> LightHighContrastScheme
-                else -> LightScheme
-            },
+            colorScheme = colorScheme,
             typography = PaceTypography,
             shapes = PaceShapes,
             content = content,
