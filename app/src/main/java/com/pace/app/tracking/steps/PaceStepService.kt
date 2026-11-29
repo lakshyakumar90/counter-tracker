@@ -1,6 +1,7 @@
 package com.pace.app.tracking.steps
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -45,30 +46,40 @@ import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 internal object PaceSteps {
     private const val ENABLED = "enabled"
     private const val RESET_BASELINE = "reset_baseline"
+    private const val DAILY_GOAL = "daily_goal"
+    const val DEFAULT_DAILY_GOAL = 8_000L
+
     private fun options(context: Context) = context.getSharedPreferences("pace_step_tracking", Context.MODE_PRIVATE)
 
     fun enabled(context: Context): Boolean = options(context).getBoolean(ENABLED, false)
+    fun dailyGoal(context: Context): Long = options(context).getLong(DAILY_GOAL, DEFAULT_DAILY_GOAL).coerceIn(1_000L, 50_000L)
+    fun setDailyGoal(context: Context, goal: Long) {
+        options(context).edit().putLong(DAILY_GOAL, goal.coerceIn(1_000L, 50_000L)).apply()
+    }
+
     fun hasPermission(context: Context): Boolean = Build.VERSION.SDK_INT < 29 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
 
+    /** Prefers hardware STEP_COUNTER (wake-up or non-wake-up), with STEP_DETECTOR fallback for broader device compatibility. */
     fun sensor(context: Context): Sensor? {
         val manager = context.getSystemService(SensorManager::class.java) ?: return null
-        return if (Build.VERSION.SDK_INT >= 21) {
+        val counter = if (Build.VERSION.SDK_INT >= 21) {
             manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER, true) ?: manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         } else {
             manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         }
+        return counter ?: manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
     }
 
     fun start(context: Context, userEnabled: Boolean): Boolean {
@@ -154,13 +165,34 @@ class PaceStepWatchdogWorker(context: Context, params: WorkerParameters) : Worke
 }
 
 class PaceStepService : Service(), SensorEventListener {
-    private data class Sample(val counter: Long, val timeNanos: Long)
+    private data class Sample(val counter: Long, val timeNanos: Long, val isDelta: Boolean = false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val samples = Channel<Sample>(Channel.CONFLATED)
+    private val samples = Channel<Sample>(Channel.UNLIMITED)
     private var listening = false
+    private var activeSensorType: Int = Sensor.TYPE_STEP_COUNTER
     private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun buildNotification(steps: Long?, imperial: Boolean): Notification {
+        val goal = PaceSteps.dailyGoal(this)
+        val count = steps?.coerceAtLeast(0L) ?: 0L
+        val title = if (steps != null) {
+            "${NumberFormat.getIntegerInstance().format(count)} / ${NumberFormat.getIntegerInstance().format(goal)} steps"
+        } else {
+            getString(R.string.pace_steps_notification)
+        }
+        val subtitle = "${estimatedDistance(count, imperial)} · ${estimatedCalories(count)} kcal"
+        return NotificationCompat.Builder(this, "pace_daily_steps")
+            .setSmallIcon(R.drawable.ic_pace_mark)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setProgress(goal.toInt().coerceAtLeast(1), count.coerceAtMost(goal).toInt(), false)
+            .setContentIntent(PaceSteps.openApp(this))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val sensor = PaceSteps.sensor(this)
@@ -172,15 +204,12 @@ class PaceStepService : Service(), SensorEventListener {
             isRunning = true
             return START_STICKY
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        activeSensorType = sensor.type
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(
             NotificationChannel("pace_daily_steps", getString(R.string.pace_steps_channel), NotificationManager.IMPORTANCE_LOW),
         )
-        val notification = NotificationCompat.Builder(this, "pace_daily_steps")
-            .setSmallIcon(R.drawable.ic_pace_mark)
-            .setContentTitle(getString(R.string.pace_steps_notification))
-            .setContentIntent(PaceSteps.openApp(this))
-            .setOngoing(true)
-            .build()
+        val notification = buildNotification(steps = null, imperial = false)
         try {
             val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH else 0
             ServiceCompat.startForeground(this, 270, notification, type)
@@ -189,11 +218,8 @@ class PaceStepService : Service(), SensorEventListener {
             return START_NOT_STICKY
         }
         val sm = getSystemService(SensorManager::class.java)
-        listening = if (Build.VERSION.SDK_INT >= 19) {
-            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
-        } else {
-            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-        }
+        // Use 0 maxReportLatencyUs so steps update immediately instead of stalling for 60s in hardware FIFO.
+        listening = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI, 0)
         if (!listening) {
             PaceSteps.stop(this)
             return START_NOT_STICKY
@@ -209,7 +235,11 @@ class PaceStepService : Service(), SensorEventListener {
             val database = container.database
             val dao = database.dailyStepsDao()
             val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
-            var lastWidgetUpdate = 0L
+            val initialImperial = runCatching { container.settingsRepository.preferences.first().units == PaceUnits.Imperial }.getOrDefault(false)
+            dao.forDay(LocalDate.now().toString())?.let { existing ->
+                notificationManager.notify(270, buildNotification(existing.count, initialImperial))
+            }
+            var lastUiUpdate = 0L
             var widgetRefresh: Job? = null
             for (sample in samples) {
                 val nowMillis = System.currentTimeMillis()
@@ -219,22 +249,34 @@ class PaceStepService : Service(), SensorEventListener {
                 val value = database.withTransaction {
                     val previous = dao.current()
                     val today = if (previous?.day == day) previous else dao.forDay(day)
-                    val next = updateDailySteps(previous, day, sample.counter, boot, reset, today?.count ?: 0L)
-                        .copy(updatedAt = maxOf(nowMillis, (previous?.updatedAt ?: 0L) + 1))
+                    val next = if (sample.isDelta) {
+                        DailySteps(
+                            day = day,
+                            count = (today?.count ?: 0L) + sample.counter.coerceAtLeast(1L),
+                            sensorCount = previous?.sensorCount ?: 0L,
+                            bootCount = boot,
+                        )
+                    } else {
+                        updateDailySteps(previous, day, sample.counter, boot, reset, today?.count ?: 0L)
+                    }.copy(updatedAt = maxOf(nowMillis, (previous?.updatedAt ?: 0L) + 1))
                     dao.save(next)
                     next
                 }
                 if (reset) PaceSteps.baselineSaved(this@PaceStepService)
                 val timestamp = SystemClock.elapsedRealtime()
-                if (lastWidgetUpdate == 0L || timestamp - lastWidgetUpdate >= 10_000) {
+                if (lastUiUpdate == 0L || timestamp - lastUiUpdate >= 4_000) {
                     widgetRefresh?.cancel()
-                    PaceStepWidget.render(this@PaceStepService, value, imperial = container.settingsRepository.preferences.first().units == PaceUnits.Imperial)
-                    lastWidgetUpdate = timestamp
+                    val imperial = runCatching { container.settingsRepository.preferences.first().units == PaceUnits.Imperial }.getOrDefault(false)
+                    PaceStepWidget.render(this@PaceStepService, value, imperial = imperial)
+                    notificationManager.notify(270, buildNotification(value.count, imperial))
+                    lastUiUpdate = timestamp
                 } else if (widgetRefresh?.isActive != true) {
                     widgetRefresh = launch {
-                        delay(10_000 - (timestamp - lastWidgetUpdate))
+                        delay(4_000 - (timestamp - lastUiUpdate))
                         val currentDay = dao.forDay(LocalDate.now().toString())
-                        PaceStepWidget.render(this@PaceStepService, currentDay, imperial = container.settingsRepository.preferences.first().units == PaceUnits.Imperial)
+                        val imperial = runCatching { container.settingsRepository.preferences.first().units == PaceUnits.Imperial }.getOrDefault(false)
+                        PaceStepWidget.render(this@PaceStepService, currentDay, imperial = imperial)
+                        notificationManager.notify(270, buildNotification(currentDay?.count ?: 0L, imperial))
                     }
                 }
             }
@@ -243,8 +285,13 @@ class PaceStepService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        val counter = event.values.firstOrNull() ?: return
-        if (counter.isFinite() && counter >= 0f) samples.trySend(Sample(counter.toLong(), event.timestamp))
+        val value = event.values.firstOrNull() ?: return
+        if (!value.isFinite() || value < 0f) return
+        if (event.sensor.type == Sensor.TYPE_STEP_DETECTOR || activeSensorType == Sensor.TYPE_STEP_DETECTOR) {
+            samples.trySend(Sample(counter = 1L, timeNanos = event.timestamp, isDelta = true))
+        } else {
+            samples.trySend(Sample(counter = value.toLong(), timeNanos = event.timestamp, isDelta = false))
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -264,7 +311,6 @@ class PaceStepService : Service(), SensorEventListener {
         getSystemService(SensorManager::class.java).unregisterListener(this)
         samples.close()
         scope.cancel()
-        // Scheduled work repairs the service if the system or an OEM task killer stopped it.
         if (PaceSteps.enabled(this)) PaceStepWatchdog.repairSoon(this)
         super.onDestroy()
     }

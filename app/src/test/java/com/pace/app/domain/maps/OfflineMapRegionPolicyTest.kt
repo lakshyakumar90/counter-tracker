@@ -16,7 +16,9 @@ class OfflineMapRegionPolicyTest {
             OfflineMapRegionPolicy.estimate(large.south, large.west, large.north, large.east, zoom)?.withinLimits == true
         })
         assertNull(OfflineMapRegionPolicy.around(0.0, 179.99, 30))
-        assertNull(OfflineMapRegionPolicy.around(12.97, 77.59, 15))
+        assertNull(OfflineMapRegionPolicy.around(12.97, 77.59, 50))
+        assertTrue(OfflineMapRegionPolicy.aroundMiles(12.97, 77.59, 10) != null)
+        assertTrue(OfflineMapRegionPolicy.aroundMiles(12.97, 77.59, 20) != null)
     }
     @Test fun rejectsInvalidBoundsAndAntimeridianCrossing() {
         assertNull(OfflineMapRegionPolicy.estimate(1.0, 2.0, 1.0, 3.0))

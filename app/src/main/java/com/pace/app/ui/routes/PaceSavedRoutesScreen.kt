@@ -147,8 +147,39 @@ fun PaceSavedRoutesScreen(
     }
     DisposableEffect(followLocation) { onDispose { followLocation.stop() } }
     val selected = routes.firstOrNull { it.route.id == selectedId }
-    val dark = false
+    val dark = com.pace.app.ui.theme.LocalPaceDarkTheme.current
 
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read GPX file.")
+                }
+                val parsedPoints = GpxRouteCodec.parse(bytes.inputStream())
+                val routeId = UUID.randomUUID().toString()
+                val now = System.currentTimeMillis()
+                val routePoints = parsedPoints.take(GpxRouteCodec.MAX_POINTS).mapIndexed { index, p ->
+                    SavedRoutePointEntity(routeId, index, p.latitude, p.longitude, p.altitudeMeters, p.segmentIndex)
+                }
+                container.savedRouteRepository.saveRoute(
+                    SavedRouteEntity(
+                        id = routeId,
+                        title = "Imported GPX Route",
+                        notes = null,
+                        sport = "RUNNING",
+                        distanceMeters = GpxRouteCodec.distanceMeters(parsedPoints),
+                        sourceActivityId = null,
+                        createdAtEpochMillis = now,
+                        updatedAtEpochMillis = now,
+                        ownerId = container.currentOwnerId(),
+                    ),
+                    routePoints,
+                )
+                selectedId = routeId
+                error = null
+            }.onFailure { error = it.message ?: "Unable to import GPX route." }
+        }
+    }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
         val payload = exportPayload
         if (uri != null && payload != null) scope.launch {
@@ -292,10 +323,12 @@ fun PaceSavedRoutesScreen(
         }
         if (selected == null) {
             Text(stringResource(R.string.routes_offline_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { title = ""; notes = ""; pointText = ""; editingRouteId = null; hasLocationStart = false; sport = "RUNNING"; error = null; showEditor = true }) { Text(stringResource(R.string.routes_create)) }
+                OutlinedButton(onClick = { importPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) }) { Text("Import GPX") }
+                OutlinedButton(onClick = { showActivityPicker = true }) { Text(stringResource(R.string.routes_save_activity)) }
             }
-            OutlinedButton(onClick = { showActivityPicker = true }) { Text(stringResource(R.string.routes_save_activity)) }
             if (routes.isEmpty()) Text(stringResource(R.string.routes_empty))
             routes.forEach { route ->
                 Card(Modifier.fillMaxWidth().clickable { selectedId = route.route.id }) {
@@ -324,7 +357,8 @@ fun PaceSavedRoutesScreen(
                     Text("Record this route", style = MaterialTheme.typography.titleSmall)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                     if (hasLocation) followingRouteId = route.id else {
@@ -354,7 +388,7 @@ fun PaceSavedRoutesScreen(
                         }.onFailure { error = it.message ?: exportFailedMessage }
                     }
                 }) { Text(stringResource(R.string.routes_share)) }
-                OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.routes_delete)) }
+                OutlinedButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.routes_delete), color = MaterialTheme.colorScheme.error) }
             }
             Text(stringResource(R.string.routes_follow_deferred), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

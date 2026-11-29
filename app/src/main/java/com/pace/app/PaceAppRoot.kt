@@ -155,10 +155,15 @@ fun PaceAppRoot(
     val scope = rememberCoroutineScope()
     val updatePreferences: (PacePreferences) -> Unit = { updated -> scope.launch { container.settingsRepository.save(updated) } }
     val accountState by container.authRepository.accountState.collectAsState()
-    val darkTheme = false
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val darkTheme = when (currentPreferences?.theme ?: PaceThemeChoice.System) {
+        PaceThemeChoice.Dark -> true
+        PaceThemeChoice.Light -> false
+        PaceThemeChoice.System -> systemDark
+    }
     val online = rememberPaceConnectivity(forceOnlineForTest)
 
-    PaceTheme(darkTheme = darkTheme, highContrast = currentPreferences?.highContrast ?: true, reducedMotion = currentPreferences?.reducedMotion == true) {
+    PaceTheme(darkTheme = darkTheme, highContrast = currentPreferences?.highContrast == true, reducedMotion = currentPreferences?.reducedMotion == true) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 if (currentPreferences == null) {
@@ -515,6 +520,7 @@ private fun PaceDestinationContent(
             ownerId = container.currentOwnerId(),
             onBack = { onSelectTab(HOME) },
             modifier = modifier,
+            workoutRepository = container.workoutRepository,
         )
         "history" -> com.pace.app.ui.history.PaceHistoryScreen(container.activityRepository, preferences, onBack = { onSelectTab(HOME) }, onRecord = { onSelectTab(RECORD) }, modifier = modifier)
         RECORD -> com.pace.app.ui.record.PaceRecordFlow(
@@ -807,7 +813,7 @@ private fun PaceMapsScreen(
         }
         if (locationError) Text(stringResource(R.string.pace_map_location_unavailable), color = MaterialTheme.colorScheme.error)
         PaceMapPanel(
-            darkTheme = false,
+            darkTheme = com.pace.app.ui.theme.LocalPaceDarkTheme.current,
             isOnline = isOnline,
             reducedMotion = preferences.reducedMotion,
             modifier = Modifier.weight(1.35f).fillMaxWidth(),
@@ -920,7 +926,7 @@ private fun PaceMapsScreen(
                 )
             }
             Card(Modifier.fillMaxWidth(), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                PaceOfflineMapPackControls(container, isOnline, Modifier.fillMaxWidth().padding(16.dp), previewCamera = mapCamera)
+                PaceOfflineMapPackControls(container, isOnline, Modifier.fillMaxWidth().padding(16.dp), previewCamera = mapCamera, currentLocation = location)
             }
         }
     }

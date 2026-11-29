@@ -3,25 +3,29 @@ package com.pace.app.domain.maps
 import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlin.math.tan
 
 /** Conservative preflight for the published provider limits; actual bytes are shown during download. */
 object OfflineMapRegionPolicy {
     const val MIN_ZOOM = 10
     const val MAX_ZOOM = 15
-    const val TILE_LIMIT = 3_000L
-    const val PACK_BYTE_LIMIT = 50L * 1024 * 1024
-    const val TOTAL_BYTE_LIMIT = 150L * 1024 * 1024
+    const val TILE_LIMIT = 4_500L
+    const val PACK_BYTE_LIMIT = 80L * 1024 * 1024
+    const val TOTAL_BYTE_LIMIT = 250L * 1024 * 1024
     private const val ESTIMATED_BYTES_PER_TILE = 18L * 1024
     private const val MAX_MERCATOR_LATITUDE = 85.05112878
+    private const val KM_PER_MILE = 1.609344
 
     data class Estimate(val tileCount: Long, val estimatedBytes: Long) {
         val withinLimits: Boolean get() = tileCount in 1..TILE_LIMIT && estimatedBytes <= PACK_BYTE_LIMIT
     }
     data class Area(val south: Double, val west: Double, val north: Double, val east: Double)
 
+    fun milesToKm(miles: Int): Int = (miles * KM_PER_MILE).roundToInt()
+
     fun around(latitude: Double, longitude: Double, radiusKm: Int): Area? {
-        if (!latitude.isFinite() || !longitude.isFinite() || radiusKm !in setOf(10, 20, 30)) return null
+        if (!latitude.isFinite() || !longitude.isFinite() || radiusKm !in 5..40) return null
         val latDelta = Math.toDegrees(radiusKm / 6371.0088)
         val south = latitude - latDelta
         val north = latitude + latDelta
@@ -31,6 +35,9 @@ object OfflineMapRegionPolicy {
         val east = longitude + lngDelta
         return Area(south, west, north, east).takeIf { west >= -180.0 && east <= 180.0 }
     }
+
+    fun aroundMiles(latitude: Double, longitude: Double, radiusMiles: Int): Area? =
+        around(latitude, longitude, milesToKm(radiusMiles))
 
     fun estimate(south: Double, west: Double, north: Double, east: Double, maxZoom: Int = MAX_ZOOM): Estimate? {
         if (!south.isFinite() || !north.isFinite() || !west.isFinite() || !east.isFinite()) return null

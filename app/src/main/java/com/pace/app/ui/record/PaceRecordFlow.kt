@@ -149,7 +149,7 @@ fun PaceRecordFlow(
     }
     var elapsedDisplay by remember { mutableLongStateOf(active?.elapsedSeconds ?: 0L) }
     val options = remember { PaceSport.entries }
-    val darkTheme = false
+    val darkTheme = com.pace.app.ui.theme.LocalPaceDarkTheme.current
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val allowed = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
@@ -279,12 +279,31 @@ fun PaceRecordFlow(
             }
 
             if (completedActivity != null && sharingActivity) {
+                val imperial = preferences.units == PaceUnits.Imperial
+                val moving = completedActivity.movingSeconds.coerceAtLeast(1L)
+                val distM = completedActivity.distanceMeters.toDouble()
+                val paceOrSpeedLabel = if (completedActivity.sport.equals("CYCLING", ignoreCase = true)) {
+                    "%.1f %s".format(Locale.getDefault(), if (imperial) distM * 2.2369362921 / moving else distM * 3.6 / moving, if (imperial) "mph" else "km/h")
+                } else {
+                    val paceSec = if (imperial) com.pace.app.domain.metrics.ActivityMetrics.paceSecondsPerMile(distM, moving)
+                    else com.pace.app.domain.metrics.ActivityMetrics.paceSecondsPerKilometer(distM, moving)
+                    paceSec?.let { "%d:%02d %s".format((it / 60).toInt(), it.toInt() % 60, if (imperial) "/mi" else "/km") }
+                }
+                val elevLabel = completedActivity.elevationGainMeters?.takeIf { it > 0 }?.let { "+%.0f m".format(it) }
+                val dateLabel = java.time.Instant.ofEpochMilli(completedActivity.startedAtEpochMillis)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    .format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
                 PaceActivityShare(
-                    trackPoints,
-                    formatDistance(completedActivity.distanceMeters, preferences.units),
-                    formatDuration(completedActivity.elapsedSeconds),
+                    points = trackPoints,
+                    distance = formatDistance(completedActivity.distanceMeters, preferences.units),
+                    duration = formatDuration(completedActivity.elapsedSeconds),
                     isOnline = isOnline,
                     onBack = { sharingActivity = false },
+                    paceOrSpeed = paceOrSpeedLabel,
+                    elevationGain = elevLabel,
+                    sportLabel = completedActivity.sport.lowercase().replaceFirstChar(Char::uppercase),
+                    activityTitle = completedActivity.title,
+                    dateLabel = dateLabel,
                 )
             } else if (completedActivity != null) {
                 AnimatedVisibility(visible = true, enter = fadeIn(tween(if (ValueAnimator.areAnimatorsEnabled() && !LocalReducedMotion.current) 220 else 0))) {

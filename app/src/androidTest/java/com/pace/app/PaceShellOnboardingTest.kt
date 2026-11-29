@@ -58,7 +58,7 @@ class PaceShellOnboardingTest {
         val stored = runBlocking { container.settingsRepository.preferences.first() }
         assert(stored.onboardingComplete)
         assert(stored.units == PaceUnits.Imperial)
-        assert(stored.theme == PaceThemeChoice.Light)
+        assert(stored.theme == PaceThemeChoice.System)
         assert(PaceSport.Cycling !in stored.preferredSports)
     }
 
@@ -87,7 +87,7 @@ class PaceShellOnboardingTest {
 
         assert(!recovered.onboardingComplete)
         assert(recovered.units == PaceUnits.Metric)
-        assert(recovered.theme == PaceThemeChoice.Light)
+        assert(recovered.theme == PaceThemeChoice.System)
     }
 
     @Test
