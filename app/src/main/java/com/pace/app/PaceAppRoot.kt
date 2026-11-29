@@ -538,7 +538,7 @@ private fun PaceDestinationContent(
         "routes" -> com.pace.app.ui.routes.PaceSavedRoutesScreen(container, preferences, onBack = { onSelectTab(MAPS) }, modifier = modifier, startWithEditor = routePlanRequested, onStartHandled = onRoutePlanHandled, onStartRecordingRoute = onStartRecordingRoute, isOnline = isOnline)
         INSIGHTS -> PaceInsightsDashboard(container, preferences, onPreferencesChanged, onSelectTab, modifier)
         PROFILE -> PaceProfileScreen(container, preferences, authRepository, onPreferencesChanged, onCloseProfile, onOpenAi = { onSelectTab(INSIGHTS) }, modifier = modifier)
-        PLAN -> if (PLAN_DESTINATION_ENABLED) com.pace.app.ui.planning.PacePlanScreen(container, onStartWorkout = onStartPlannedWorkout, modifier = modifier) else PaceHomeScreen(container, preferences, onSelectTab, onOpenProfile, modifier)
+        PLAN -> if (PLAN_DESTINATION_ENABLED) com.pace.app.ui.planning.PacePlanScreen(container, onStartWorkout = onStartPlannedWorkout, onOpenHomeWorkouts = { onSelectTab("workouts") }, modifier = modifier) else PaceHomeScreen(container, preferences, onSelectTab, onOpenProfile, modifier)
         "predictions" -> com.pace.app.ui.recommendations.PacePredictionsScreen(container, preferences, onBack = { onSelectTab(INSIGHTS) }, modifier = modifier)
         else -> PaceHomeScreen(container, preferences, onSelectTab, onOpenProfile, modifier)
     }

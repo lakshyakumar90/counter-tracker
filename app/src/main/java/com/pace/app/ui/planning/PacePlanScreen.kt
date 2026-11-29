@@ -63,7 +63,7 @@ import java.util.UUID
 /** Offline planner backed by Room. Dates are ISO local dates to avoid UTC day drift. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun PacePlanScreen(container: PaceAppContainer, onStartWorkout: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun PacePlanScreen(container: PaceAppContainer, onStartWorkout: (String) -> Unit = {}, onOpenHomeWorkouts: () -> Unit = {}, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val today = remember { LocalDate.now() }
     var month by remember { mutableStateOf(YearMonth.from(today)) }
@@ -220,6 +220,34 @@ fun PacePlanScreen(container: PaceAppContainer, onStartWorkout: (String) -> Unit
                     }
                 }) { Text(stringResource(R.string.pace_plan_copy_next_week)) }
                 weekCopyCount?.let { Text(stringResource(R.string.pace_plan_copied_count, it), style = MaterialTheme.typography.bodySmall) }
+            }
+            val homeWorkoutCount = templates.count { it.template.sport == "HOME_WORKOUT" && it.template.deletedAtEpochMillis == null }
+            androidx.compose.material3.ElevatedCard(
+                onClick = onOpenHomeWorkouts,
+                modifier = Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                colors = androidx.compose.material3.CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Home Workouts & Circuits", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (homeWorkoutCount > 0) "$homeWorkoutCount custom workout${if (homeWorkoutCount == 1) "" else "s"} saved · 4 guided programs"
+                                else "Guided no-equipment circuits & custom builder with gap timers",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(PaceAppIcons.Back, contentDescription = null, modifier = Modifier.rotate(180f))
+                    }
+                    PacePrimaryButton(
+                        label = "Open Home Workouts",
+                        onClick = onOpenHomeWorkouts,
+                        icon = PaceAppIcons.Play,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             com.pace.app.ui.components.PaceSecondaryButton(
                 label = stringResource(R.string.pace_plan_start_workout_separate),

@@ -12,7 +12,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.pace.app.PaceAppIcons
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -376,112 +384,181 @@ fun PaceOfflineMapPackControls(
         val aggregateBytes = packs.sumOf { it.downloadedBytes.coerceAtLeast(0) }
         val estimatedBytes = estimate?.estimatedBytes ?: 0L
         val enoughSpace = runCatching { StatFs(context.filesDir.absolutePath).availableBytes >= estimatedBytes + 25L * 1024 * 1024 }.getOrDefault(false)
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!busy) showCreate = false },
-            title = { Text(stringResource(R.string.pace_map_pack_add_title)) },
-            text = {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.pace_map_pick_center), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            TextButton(
-                                enabled = !locating,
-                                onClick = {
-                                    fetchCurrentGps { lat, lng ->
-                                        latitude = lat
-                                        longitude = lng
-                                    }
-                                },
-                            ) { Text(if (locating) "Locating..." else "Use my GPS") }
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Full-screen page header
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            IconButton(enabled = !busy, onClick = { showCreate = false }) {
+                                Icon(PaceAppIcons.Back, contentDescription = stringResource(R.string.pace_action_back))
+                            }
+                            Text(
+                                stringResource(R.string.pace_map_pack_add_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
-                    }
-                    item {
-                        PaceMapPanel(
-                            darkTheme = darkTheme,
-                            isOnline = isOnline,
-                            modifier = Modifier.fillMaxWidth().height(230.dp),
-                            initialCamera = previewCamera,
-                            locationJump = latitude?.let { lat -> longitude?.let { lng -> LatLng(lat, lng) } },
-                            locationJumpKey = if (latitude != null) 1 else 0,
-                            onMapTap = { lat, lng ->
-                                latitude = lat
-                                longitude = lng
-                                uiError = null
+                        TextButton(
+                            enabled = !locating && !busy,
+                            onClick = {
+                                fetchCurrentGps { lat, lng ->
+                                    latitude = lat
+                                    longitude = lng
+                                }
                             },
-                            selection = latitude?.let { lat -> longitude?.let { lng -> LatLng(lat, lng) } },
-                            selectionRadiusKm = radiusKm,
-                        )
+                        ) { Text(if (locating) "Locating..." else "Use GPS") }
                     }
-                    item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RADIUS_PRESETS.forEach { preset ->
-                                FilterChip(
-                                    selected = radiusKm == preset.radiusKm,
-                                    onClick = { radiusKm = preset.radiusKm; uiError = null },
-                                    label = { Text(preset.label) },
-                                )
-                            }
-                        }
-                    }
-                    item { OutlinedTextField(name, { name = it.take(50) }, label = { Text(stringResource(R.string.pace_map_pack_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                    item {
-                        val currentEstimate = estimate
-                        if (currentEstimate == null && latitude != null) Text(stringResource(R.string.pace_map_pack_invalid_bounds), color = MaterialTheme.colorScheme.error)
-                        else if (currentEstimate != null) Text(
-                            stringResource(R.string.pace_map_pack_estimate, currentEstimate.tileCount, android.text.format.Formatter.formatShortFileSize(context, currentEstimate.estimatedBytes)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (uiError != null) item { Text(uiError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy && isOnline && coverage != null, onClick = {
-                    val box = estimate
-                    if (name.isBlank()) { uiError = mapNameRequired; return@TextButton }
-                    if (box == null) { uiError = mapInvalidBounds; return@TextButton }
-                    if (!box.withinLimits) { uiError = mapPackLimitError; return@TextButton }
-                    if (aggregateBytes + box.estimatedBytes > OfflineMapRegionPolicy.TOTAL_BYTE_LIMIT) { uiError = mapStorageLimitError; return@TextButton }
-                    if (!enoughSpace) { uiError = mapFreeSpaceError; return@TextButton }
-                    val (s, w, n, e) = area ?: return@TextButton
-                    val zoom = coverage?.first ?: return@TextButton
-                    val regionId = UUID.randomUUID().toString()
-                    val metadataJson = JSONObject().put("regionId", regionId).put("name", name.trim())
-                        .put("south", s).put("west", w).put("north", n).put("east", e)
-                    val bounds = LatLngBounds.from(n, e, s, w)
-                    val definition = OfflineTilePyramidRegionDefinition(
-                        MAP_STYLE, bounds, OfflineMapRegionPolicy.MIN_ZOOM.toDouble(), zoom.toDouble(),
-                        context.resources.displayMetrics.density,
-                    )
-                    busy = true
-                    manager.createOfflineRegion(definition, metadataJson.toString().toByteArray(Charsets.UTF_8), object : OfflineManager.CreateOfflineRegionCallback {
-                        override fun onCreate(offlineRegion: OfflineRegion) {
-                            scope.launch {
-                                val entity = MapPackMetadataEntity(
-                                    id = offlineRegion.id.toString(), regionId = regionId, name = name.trim(),
-                                    southLatitude = s, westLongitude = w, northLatitude = n, eastLongitude = e,
-                                    version = MAP_STYLE_VERSION, downloadedBytes = 0, status = "DOWNLOADING",
-                                    updatedAtEpochMillis = System.currentTimeMillis(),
-                                )
-                                container.mapPackRepository.save(entity)
-                                attachObserver(entity, offlineRegion)
-                                offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
-                                busy = false
-                                showCreate = false
-                                name = "My Surroundings"; latitude = null; longitude = null; radiusKm = OfflineMapRegionPolicy.milesToKm(10)
-                            }
-                        }
 
-                        override fun onError(error: String) {
-                            busy = false
-                            uiError = mapDownloadFailed
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        item {
+                            Text(
+                                "Tap anywhere on the map or use GPS to select the center of your offline region.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    })
-                }) { Text(if (busy) stringResource(R.string.pace_map_pack_starting) else stringResource(R.string.pace_map_pack_download)) }
-            },
-            dismissButton = { TextButton(enabled = !busy, onClick = { showCreate = false }) { Text(stringResource(R.string.pace_cancel)) } },
-        )
+                        item {
+                            PaceMapPanel(
+                                darkTheme = darkTheme,
+                                isOnline = isOnline,
+                                modifier = Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(22.dp)),
+                                initialCamera = previewCamera,
+                                locationJump = latitude?.let { lat -> longitude?.let { lng -> LatLng(lat, lng) } },
+                                locationJumpKey = if (latitude != null) 1 else 0,
+                                onMapTap = { lat, lng ->
+                                    latitude = lat
+                                    longitude = lng
+                                    uiError = null
+                                },
+                                selection = latitude?.let { lat -> longitude?.let { lng -> LatLng(lat, lng) } },
+                                selectionRadiusKm = radiusKm,
+                            )
+                        }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Coverage radius", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        "10 mi" to OfflineMapRegionPolicy.milesToKm(10),
+                                        "15 mi" to OfflineMapRegionPolicy.milesToKm(15),
+                                        "20 mi" to OfflineMapRegionPolicy.milesToKm(20),
+                                    ).forEach { (shortLabel, km) ->
+                                        FilterChip(
+                                            selected = radiusKm == km,
+                                            onClick = { radiusKm = km; uiError = null },
+                                            label = { Text(shortLabel, maxLines = 1) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { name = it.take(50) },
+                                label = { Text(stringResource(R.string.pace_map_pack_name)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                            )
+                        }
+                        item {
+                            val currentEstimate = estimate
+                            if (currentEstimate == null && latitude != null) {
+                                Text(stringResource(R.string.pace_map_pack_invalid_bounds), color = MaterialTheme.colorScheme.error)
+                            } else if (currentEstimate != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.pace_map_pack_estimate,
+                                            currentEstimate.tileCount,
+                                            android.text.format.Formatter.formatShortFileSize(context, currentEstimate.estimatedBytes),
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (uiError != null) {
+                            item { Text(uiError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+
+                    // Pinned full-width Download CTA
+                    Button(
+                        enabled = !busy && isOnline && coverage != null,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        onClick = {
+                            val box = estimate
+                            if (name.isBlank()) { uiError = mapNameRequired; return@Button }
+                            if (box == null) { uiError = mapInvalidBounds; return@Button }
+                            if (!box.withinLimits) { uiError = mapPackLimitError; return@Button }
+                            if (aggregateBytes + box.estimatedBytes > OfflineMapRegionPolicy.TOTAL_BYTE_LIMIT) { uiError = mapStorageLimitError; return@Button }
+                            if (!enoughSpace) { uiError = mapFreeSpaceError; return@Button }
+                            val (s, w, n, e) = area ?: return@Button
+                            val zoom = coverage?.first ?: return@Button
+                            val regionId = UUID.randomUUID().toString()
+                            val metadataJson = JSONObject().put("regionId", regionId).put("name", name.trim())
+                                .put("south", s).put("west", w).put("north", n).put("east", e)
+                            val bounds = LatLngBounds.from(n, e, s, w)
+                            val definition = OfflineTilePyramidRegionDefinition(
+                                MAP_STYLE, bounds, OfflineMapRegionPolicy.MIN_ZOOM.toDouble(), zoom.toDouble(),
+                                context.resources.displayMetrics.density,
+                            )
+                            busy = true
+                            manager.createOfflineRegion(definition, metadataJson.toString().toByteArray(Charsets.UTF_8), object : OfflineManager.CreateOfflineRegionCallback {
+                                override fun onCreate(offlineRegion: OfflineRegion) {
+                                    scope.launch {
+                                        val entity = MapPackMetadataEntity(
+                                            id = offlineRegion.id.toString(), regionId = regionId, name = name.trim(),
+                                            southLatitude = s, westLongitude = w, northLatitude = n, eastLongitude = e,
+                                            version = MAP_STYLE_VERSION, downloadedBytes = 0, status = "DOWNLOADING",
+                                            updatedAtEpochMillis = System.currentTimeMillis(),
+                                        )
+                                        container.mapPackRepository.save(entity)
+                                        attachObserver(entity, offlineRegion)
+                                        offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                                        busy = false
+                                        showCreate = false
+                                        name = "My Surroundings"; latitude = null; longitude = null; radiusKm = OfflineMapRegionPolicy.milesToKm(10)
+                                    }
+                                }
+
+                                override fun onError(error: String) {
+                                    busy = false
+                                    uiError = mapDownloadFailed
+                                }
+                            })
+                        },
+                    ) { Text(if (busy) stringResource(R.string.pace_map_pack_starting) else stringResource(R.string.pace_map_pack_download), style = MaterialTheme.typography.titleMedium) }
+                }
+            }
+        }
     }
 
     deleteTarget?.let { target ->

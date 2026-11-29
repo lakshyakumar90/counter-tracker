@@ -15,7 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -301,22 +307,41 @@ private fun StepHistory(dao: DailyStepsDao, today: LocalDate, imperial: Boolean,
     val first = month.atDay(1)
     val blanks = first.dayOfWeek.value - 1
     val max = counts.values.maxOrNull()?.takeIf { it > 0 } ?: 1L
-    AlertDialog(
+    Dialog(
         onDismissRequest = close,
-        title = { Text(stringResource(R.string.pace_steps_history)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = close) {
+                        Icon(PaceAppIcons.Back, contentDescription = stringResource(R.string.pace_action_back))
+                    }
+                    Text(stringResource(R.string.pace_steps_history), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { offset--; selected = month.minusMonths(1).atDay(1).toString() }) {
                         Icon(PaceAppIcons.Back, stringResource(R.string.pace_plan_previous_month))
                     }
-                    Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy")), Modifier.weight(1f))
+                    Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy")), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(enabled = offset < 0, onClick = { offset++; selected = month.plusMonths(1).atDay(1).toString() }) {
                         Icon(PaceAppIcons.Chevron, stringResource(R.string.pace_plan_next_month))
                     }
                 }
                 (0 until blanks + month.lengthOfMonth()).chunked(7).forEach { week ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         week.forEach { index ->
                             val date = (index - blanks + 1).takeIf { it > 0 }?.let(month::atDay)
                             val key = date?.toString()
@@ -329,25 +354,32 @@ private fun StepHistory(dao: DailyStepsDao, today: LocalDate, imperial: Boolean,
                                     contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) +
                                         ": " + NumberFormat.getIntegerInstance().format(count)
                                 },
-                                shape = MaterialTheme.shapes.extraSmall,
+                                shape = RoundedCornerShape(8.dp),
                                 color = if (selected == key) MaterialTheme.colorScheme.primaryContainer
                                 else if (count == 0L) MaterialTheme.colorScheme.surfaceVariant
                                 else MaterialTheme.colorScheme.primary.copy(alpha = .18f + .45f * count.toFloat() / max),
                             ) {
-                                Box(Modifier.height(35.dp), contentAlignment = Alignment.Center) {
-                                    Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelSmall)
+                                Box(Modifier.height(42.dp), contentAlignment = Alignment.Center) {
+                                    Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
                         repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Text(LocalDate.parse(selected).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), style = MaterialTheme.typography.titleMedium)
-                StepMetrics(counts[selected] ?: 0L, imperial)
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(LocalDate.parse(selected).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        StepMetrics(counts[selected] ?: 0L, imperial)
+                    }
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.insights_done)) } },
-    )
+        }
+    }
 }
 
 internal fun estimatedDistance(steps: Long, imperial: Boolean): String {

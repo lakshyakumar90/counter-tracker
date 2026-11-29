@@ -747,30 +747,39 @@ fun PaceHomeWorkoutLibrary(
         AlertDialog(
             onDismissRequest = { showRecoveryDialog = false },
             title = { Text(stringResource(R.string.pace_workout_recovery_title)) },
-            text = { Text(stringResource(R.string.pace_workout_recovery_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val pausedDraft = recoveryDraft!!.copy(paused = true, updatedAtEpochMillis = System.currentTimeMillis())
-                    scope.launch {
-                        draftRepository.save(pausedDraft)
-                        recoveryDraft = pausedDraft
-                        showRecoveryDialog = false
-                        playerOpen = true
-                    }
-                }) { Text(stringResource(R.string.pace_workout_recovery_resume)) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { showRecoveryDialog = false }) { Text(stringResource(R.string.pace_cancel)) }
-                    TextButton(onClick = {
-                        scope.launch {
-                            draftRepository.delete(ownerId)
-                            recoveryDraft = null
-                            workoutBlocks = emptyList()
-                            showRecoveryDialog = false
-                        }
-                    }) { Text(stringResource(R.string.pace_workout_recovery_discard)) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.pace_workout_recovery_body), style = MaterialTheme.typography.bodyMedium)
+                    Button(
+                        onClick = {
+                            val pausedDraft = recoveryDraft!!.copy(paused = true, updatedAtEpochMillis = System.currentTimeMillis())
+                            scope.launch {
+                                draftRepository.save(pausedDraft)
+                                recoveryDraft = pausedDraft
+                                showRecoveryDialog = false
+                                playerOpen = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) { Text("Resume Workout") }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                draftRepository.delete(ownerId)
+                                recoveryDraft = null
+                                workoutBlocks = emptyList()
+                                showRecoveryDialog = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Discard Saved Workout") }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRecoveryDialog = false }) { Text(stringResource(R.string.pace_cancel)) }
             },
         )
     }
