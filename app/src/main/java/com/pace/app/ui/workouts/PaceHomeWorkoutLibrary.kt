@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -980,20 +982,34 @@ private fun LeapStyleWorkoutPlayer(
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
 
-    // Optional Voice Coach (TextToSpeech) & Countdown Beeps (ToneGenerator)
+    // Optional Male Voice Coach (TextToSpeech) & Soft Countdown Chimes (ToneGenerator)
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale.getDefault()
+                engine?.let { t ->
+                    t.language = Locale.US
+                    // Prefer a clear, natural male English voice when installed on the device
+                    val maleHints = listOf("male", "tpd", "iom", "iob", "rjs", "end", "ene", "iol", "sfg")
+                    val voices = runCatching { t.voices }.getOrNull().orEmpty()
+                        .filter { it.locale.language.equals("en", ignoreCase = true) && !it.isNetworkConnectionRequired }
+                    val preferredMale = voices.firstOrNull { v ->
+                        val n = v.name.lowercase(Locale.US)
+                        maleHints.any { hint -> n.contains(hint) }
+                    } ?: voices.firstOrNull()
+                    preferredMale?.let { runCatching { t.voice = it } }
+                    // Deeper, calmer coach pitch and natural cadence
+                    t.setPitch(0.80f)
+                    t.setSpeechRate(0.95f)
+                }
                 ttsReady = true
             }
         }
         engine
     }
     val toneGenerator = remember {
-        runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 75) }.getOrNull()
+        runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 38) }.getOrNull()
     }
     DisposableEffect(tts, toneGenerator) {
         onDispose {
@@ -1010,8 +1026,8 @@ private fun LeapStyleWorkoutPlayer(
         if (soundEnabled) {
             runCatching {
                 toneGenerator?.startTone(
-                    if (high) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP,
-                    if (high) 180 else 90,
+                    if (high) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_SUP_PIP,
+                    if (high) 120 else 55,
                 )
             }
         }
@@ -1190,8 +1206,8 @@ private fun LeapStyleWorkoutPlayer(
     }
 
     val isRestPhase = getReadySeconds == 0 && !finished && step?.isRest == true
-    val containerColor = if (isRestPhase) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background
-    val contentColor = if (isRestPhase) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground
+    val containerColor = if (isRestPhase) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.background
+    val contentColor = MaterialTheme.colorScheme.onBackground
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -1199,7 +1215,11 @@ private fun LeapStyleWorkoutPlayer(
         contentColor = contentColor,
     ) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // Top Bar: Progress + Audio/Voice/Close Controls
@@ -1215,7 +1235,11 @@ private fun LeapStyleWorkoutPlayer(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            onClick = { soundEnabled = !soundEnabled },
+                            colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
+                        ) { Text(if (soundEnabled) "Beep On" else "Mute", style = MaterialTheme.typography.labelMedium) }
                         TextButton(
                             onClick = { voiceEnabled = !voiceEnabled },
                             colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
@@ -1236,7 +1260,7 @@ private fun LeapStyleWorkoutPlayer(
                     LinearProgressIndicator(
                         progress = { ((stepIndex + 1).toFloat() / steps.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                        color = if (isRestPhase) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = contentColor.copy(alpha = 0.2f),
                     )
                 }
@@ -1307,19 +1331,30 @@ private fun LeapStyleWorkoutPlayer(
                     }
 
                     isRestPhase -> {
-                        Text("REST · GAP TIMER", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = contentColor.copy(alpha = 0.85f))
-                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ) {
+                            Text(
+                                "REST · GAP TIMER",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(18.dp))
                         val secLeft = ((remainingMillis + 999L) / 1_000L).toInt()
                         val ringProgress = if (activeStepTotalMillis > 0) (remainingMillis.toFloat() / activeStepTotalMillis.toFloat()).coerceIn(0f, 1f) else 0f
                         CircularCountdownRing(
                             progress = ringProgress,
                             centerText = "%02d:%02d".format(secLeft / 60, secLeft % 60),
                             subText = if (paused) "PAUSED" else "recover",
-                            ringColor = contentColor,
-                            trackColor = contentColor.copy(alpha = 0.22f),
-                            textColor = contentColor,
+                            ringColor = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            textColor = MaterialTheme.colorScheme.onBackground,
                         )
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(22.dp))
                         // Leap Fitness iconic Gap Timer adjustment row: -10s | +20s | Skip Rest
                         Row(
                             Modifier.fillMaxWidth(),
@@ -1330,42 +1365,33 @@ private fun LeapStyleWorkoutPlayer(
                                 onClick = { adjustCurrentTimer(-10) },
                                 modifier = Modifier.weight(1f).height(50.dp),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
                             ) { Text("-10s", fontWeight = FontWeight.Bold) }
-                            Button(
+                            FilledTonalButton(
                                 onClick = { adjustCurrentTimer(+20) },
                                 modifier = Modifier.weight(1f).height(50.dp),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = contentColor.copy(alpha = 0.2f),
-                                    contentColor = contentColor,
-                                ),
                             ) { Text("+20s", fontWeight = FontWeight.Bold) }
                             Button(
                                 onClick = { advance(completed = true) },
                                 modifier = Modifier.weight(1.1f).height(50.dp),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = contentColor,
-                                    contentColor = MaterialTheme.colorScheme.primary,
-                                ),
                             ) { Text("Skip", fontWeight = FontWeight.Bold) }
                         }
                         Spacer(Modifier.height(20.dp))
                         // Up Next Preview Card
                         steps.getOrNull(stepIndex + 1)?.block?.let { upcoming ->
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = contentColor.copy(alpha = 0.14f),
+                            ElevatedCard(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("NEXT UP", style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.78f))
-                                        Text(workoutExerciseName(upcoming.exerciseId), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = contentColor)
+                                        Text("NEXT UP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                        Text(workoutExerciseName(upcoming.exerciseId), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     }
                                     val upcomingTarget = upcoming.durationSeconds?.let { "${it}s" } ?: "${upcoming.repetitions ?: 0} reps"
-                                    Text(upcomingTarget, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = contentColor)
+                                    Text(upcomingTarget, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -1444,8 +1470,8 @@ private fun LeapStyleWorkoutPlayer(
                         modifier = Modifier.weight(1.4f).height(56.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isRestPhase) contentColor else if (paused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                            contentColor = if (isRestPhase) MaterialTheme.colorScheme.primary else if (paused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondary,
+                            containerColor = if (paused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                            contentColor = if (paused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondary,
                         ),
                     ) {
                         Icon(if (paused) PaceAppIcons.Play else PaceAppIcons.Pause, null, modifier = Modifier.size(20.dp))
@@ -1458,8 +1484,8 @@ private fun LeapStyleWorkoutPlayer(
                         modifier = Modifier.weight(1f).height(56.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isRestPhase) contentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = if (isRestPhase) contentColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                     ) {
                         Text(if (baseDuration == null) "Done ✓" else "Skip", maxLines = 1, fontWeight = FontWeight.SemiBold)

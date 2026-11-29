@@ -9,6 +9,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import androidx.core.app.ServiceCompat
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -60,7 +62,8 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notificationId = intent?.getStringExtra(EXTRA_ACTIVITY_ID)
-        startForeground(NOTIFICATION_ID, notification("Pace", "Preparing local recording", paused = false))
+        val fgType = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification("Pace", "Preparing local recording", paused = false), fgType)
         when (intent?.action) {
             ACTION_START -> if (acquisition?.isActive != true && activity == null) {
                 acquisitionState.value = Acquisition.Waiting
@@ -179,14 +182,19 @@ class RecordingService : Service() {
         val finalPaused = pausedMillis + (pausedAtMillis?.let { (now - it).coerceAtLeast(0) } ?: 0)
         val elapsedSeconds = elapsedBeforeSegmentSeconds + if (current.status == "RECORDING") (now - segmentStartedAtMillis).coerceAtLeast(0) / 1000 else 0
         val flags = withPausedMillis(current.dataQualityFlags, finalPaused, null)
-        val saved = current.copy(
-            status = "SAVED", endedAtEpochMillis = now, elapsedSeconds = elapsedSeconds,
-            movingSeconds = ActivityMetrics.movingSeconds(elapsedSeconds, finalPaused / 1_000),
-            title = finalTitle?.trim()?.takeIf(String::isNotEmpty) ?: current.title,
-            dataQualityFlags = flags, updatedAtEpochMillis = now,
-        )
         sampleMutex.withLock {
             val points = database.trackPointDao().forActivity(current.id)
+            val trackSummary = ActivityMetrics.track(points)
+            val saved = current.copy(
+                status = "SAVED",
+                endedAtEpochMillis = now,
+                elapsedSeconds = elapsedSeconds,
+                movingSeconds = elapsedSeconds,
+                elevationGainMeters = trackSummary.ascentMeters.takeIf { it > 0.0 } ?: current.elevationGainMeters,
+                title = finalTitle?.trim()?.takeIf(String::isNotEmpty) ?: current.title,
+                dataQualityFlags = flags,
+                updatedAtEpochMillis = now,
+            )
             val splits = buildDistanceSplits(current.id, points)
             database.withTransaction {
                 database.activityDao().upsert(saved)

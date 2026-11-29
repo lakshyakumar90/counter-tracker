@@ -291,7 +291,7 @@ fun PaceHistoryScreen(repository: ActivityRepository, preferences: PacePreferenc
                     properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
                             com.pace.app.ui.record.PaceActivityShare(
                                 points = detail?.trackPoints.orEmpty(),
                                 distance = formatDistance(detailDistance, imperial),

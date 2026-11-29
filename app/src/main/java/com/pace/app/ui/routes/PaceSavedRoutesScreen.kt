@@ -430,7 +430,7 @@ fun PaceSavedRoutesScreen(
         val following = routes.firstOrNull { it.route.id == id }
         Dialog(onDismissRequest = { followingRouteId = null }) {
             Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.routes_follow), style = MaterialTheme.typography.titleLarge)
                         TextButton({ followingRouteId = null }) { Text(stringResource(R.string.insights_done)) }
